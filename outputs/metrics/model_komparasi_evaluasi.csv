@@ -1,0 +1,4 @@
+model,cv_rmse_2018_2023,cv_rmse_std,cv_mae_2018_2023,cv_r2_2018_2023,test_rmse_2024,test_mae_2024,test_mape_2024_pct,test_r2_2024,best_params
+Ridge Regression,3.5366,0.7973,2.6161,0.8297,3.0681,2.0401,4.7372,0.8609,"{""model__alpha"": 0.05}"
+XGBoost,4.8243,1.3714,3.6384,0.6687,4.6027,3.8398,8.1976,0.687,"{""model__colsample_bytree"": 0.8, ""model__learning_rate"": 0.08, ""model__max_depth"": 3, ""model__n_estimators"": 300, ""model__reg_lambda"": 1.0, ""model__subsample"": 1.0}"
+Random Forest,4.893,1.3519,3.6752,0.661,4.9455,4.2148,9.0706,0.6386,"{""model__max_depth"": null, ""model__max_features"": 1.0, ""model__min_samples_leaf"": 1, ""model__n_estimators"": 400}"

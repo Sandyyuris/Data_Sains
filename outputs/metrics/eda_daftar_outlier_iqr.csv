@@ -1,0 +1,32 @@
+cakupan,variabel,tahun,provinsi,nilai,batas_bawah_iqr,batas_atas_iqr,kategori
+Per Tahun (2018),produktivitas_ku_ha,2018,DKI JAKARTA,72.756,22.079,68.729,Atas
+Global (2018-2024),produktivitas_ku_ha,2018,DKI JAKARTA,72.756,21.328,69.706,Atas
+Global (2018-2024),jumlah_bulan_kering,2019,GORONTALO,8.0,-4.5,7.5,Atas
+Global (2018-2024),suhu_rata2_c,2018,PAPUA,21.918,22.977,29.066,Bawah
+Global (2018-2024),suhu_rata2_c,2019,PAPUA,21.975,22.977,29.066,Bawah
+Global (2018-2024),suhu_rata2_c,2020,PAPUA,22.226,22.977,29.066,Bawah
+Global (2018-2024),suhu_rata2_c,2021,PAPUA,22.057,22.977,29.066,Bawah
+Global (2018-2024),suhu_rata2_c,2022,PAPUA,22.17,22.977,29.066,Bawah
+Global (2018-2024),suhu_rata2_c,2023,PAPUA,22.264,22.977,29.066,Bawah
+Global (2018-2024),suhu_rata2_c,2024,PAPUA,22.641,22.977,29.066,Bawah
+Global (2018-2024),suhu_maks_tahunan_c,2019,JAWA TENGAH,36.996,26.916,36.22,Atas
+Global (2018-2024),suhu_maks_tahunan_c,2019,JAWA TIMUR,36.914,26.916,36.22,Atas
+Global (2018-2024),suhu_maks_tahunan_c,2023,JAWA TENGAH,36.603,26.916,36.22,Atas
+Global (2018-2024),suhu_maks_tahunan_c,2023,JAWA TIMUR,36.865,26.916,36.22,Atas
+Global (2018-2024),suhu_maks_tahunan_c,2024,JAWA TIMUR,36.249,26.916,36.22,Atas
+Global (2018-2024),suhu_min_tahunan_c,2018,JAWA BARAT,16.666,16.789,25.479,Bawah
+Global (2018-2024),suhu_min_tahunan_c,2019,JAWA BARAT,16.577,16.789,25.479,Bawah
+Global (2018-2024),suhu_min_tahunan_c,2019,KEP. RIAU,25.646,16.789,25.479,Atas
+Global (2018-2024),suhu_min_tahunan_c,2020,KEP. RIAU,25.733,16.789,25.479,Atas
+Global (2018-2024),suhu_min_tahunan_c,2024,KEP. BANGKA BELITUNG,25.723,16.789,25.479,Atas
+Global (2018-2024),suhu_min_tahunan_c,2024,KEP. RIAU,25.633,16.789,25.479,Atas
+Global (2018-2024),radiasi_matahari_rata2,2018,NUSA TENGGARA TIMUR,21.017,14.861,20.966,Atas
+Global (2018-2024),radiasi_matahari_rata2,2019,BALI,21.168,14.861,20.966,Atas
+Global (2018-2024),radiasi_matahari_rata2,2019,NUSA TENGGARA BARAT,21.204,14.861,20.966,Atas
+Global (2018-2024),radiasi_matahari_rata2,2019,NUSA TENGGARA TIMUR,21.699,14.861,20.966,Atas
+Global (2018-2024),radiasi_matahari_rata2,2020,NUSA TENGGARA TIMUR,21.106,14.861,20.966,Atas
+Global (2018-2024),kelembapan_tanah_rata2,2019,KEP. BANGKA BELITUNG,0.543,0.552,1.108,Bawah
+Global (2018-2024),anomali_kelembapan_tanah,2019,GORONTALO,-0.172,-0.121,0.124,Bawah
+Global (2018-2024),anomali_kelembapan_tanah,2019,MALUKU UTARA,-0.136,-0.121,0.124,Bawah
+Global (2018-2024),anomali_kelembapan_tanah,2019,SULAWESI UTARA,-0.153,-0.121,0.124,Bawah
+Global (2018-2024),anomali_kelembapan_tanah,2022,BALI,0.125,-0.121,0.124,Atas

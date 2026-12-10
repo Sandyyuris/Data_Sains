@@ -1,0 +1,21 @@
+fitur,label_fitur,importance_rmse_mean,importance_rmse_std
+provinsi,Provinsi (Karakteristik Wilayah),7.14192,0.37884
+curah_hujan_tahunan_mm,Curah Hujan Tahunan (mm),5.83429,0.27291
+oni_rata2,Indeks ONI Rata-rata (°C),5.50092,0.28264
+bulan_el_nino,Jumlah Bulan El Niño,4.38602,0.23844
+suhu_rata2_c,Suhu Rata-rata Tahunan (°C),4.36514,0.21918
+anomali_hujan_mm,Anomali Curah Hujan Lokal (mm),3.09737,0.20937
+oni_maks,Indeks ONI Maksimum (°C),0.6263,0.06926
+kelembapan_tanah_min,Kelembapan Tanah Minimum (GWETROOT),0.19963,0.04908
+bulan_la_nina,Jumlah Bulan La Niña,0.17869,0.0349
+oni_min,Indeks ONI Minimum (°C),0.11789,0.04818
+anomali_suhu_c,Anomali Suhu Lokal (°C),0.11571,0.03949
+curah_hujan_kemarau_mm,Curah Hujan Kemarau Jun–Sep (mm),0.10625,0.03403
+anomali_kelembapan_tanah,Anomali Kelembapan Tanah Lokal,0.06737,0.03163
+jumlah_bulan_basah,Jumlah Bulan Basah (>200 mm),0.06234,0.02778
+radiasi_matahari_rata2,Radiasi Matahari (MJ/m²/hari),0.03777,0.02134
+suhu_maks_tahunan_c,Suhu Maksimum Tahunan (°C),0.03611,0.02602
+suhu_min_tahunan_c,Suhu Minimum Tahunan (°C),0.01475,0.01296
+kelembapan_rata2_pct,Kelembapan Udara Rata-rata (%),0.01339,0.01393
+jumlah_bulan_kering,Jumlah Bulan Kering (<100 mm),0.00365,0.00584
+kelembapan_tanah_rata2,Kelembapan Tanah Rata-rata (GWETROOT),-4e-05,0.00061
