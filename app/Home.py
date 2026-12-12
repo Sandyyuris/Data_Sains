@@ -1,3 +1,11 @@
+"""
+Tahap 5 — Deployment: Halaman Utama Dashboard (CRISP-DM: Deployment)
+
+Menampilkan ringkasan eksekutif ketahanan pasokan beras nasional (2018–2024),
+KPI performa model terbaik pada pengujian out-of-time 2024, serta visualisasi
+tren total produksi dan produktivitas tertimbang padi nasional.
+"""
+
 import json
 import sys
 from pathlib import Path
@@ -7,6 +15,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
+# ==============================================================================
+# KONFIGURASI APLIKASI, DIREKTORI & ANTARMUKA
+# ==============================================================================
 APP_DIR = Path(__file__).resolve().parent
 BASE_DIR = APP_DIR.parent
 if str(APP_DIR) not in sys.path:
@@ -25,8 +36,12 @@ apply_modern_ui()
 render_sidebar_nav()
 
 
+# ==============================================================================
+# 1. DATA & METADATA LOADING (CACHED ARTIFACTS)
+# ==============================================================================
 @st.cache_data
 def load_data():
+    """Memuat dataset hasil persiapan (provinsi & bulanan) serta metadata evaluasi model."""
     df_prov = pd.read_csv(PROCESSED_DIR / "dataset_final_padi_iklim_2018_2024.csv")
     df_bul = pd.read_csv(PROCESSED_DIR / "dataset_bulanan_nasional_2018_2024.csv", parse_dates=["tanggal"])
     with open(MODELS_DIR / "model_metadata.json", "r", encoding="utf-8") as f:
@@ -42,6 +57,11 @@ st.caption(
     "dan Indeks Anomali Iklim Global NOAA ONI"
 )
 
+
+# ==============================================================================
+# 2. AGREGASI KPI NASIONAL & RINGKASAN PERFORMA MODEL TERBAIK
+# ==============================================================================
+# Agregasi tahunan nasional dengan perhitungan produktivitas tertimbang luas panen
 tahunan = (
     df_prov.groupby("tahun", as_index=False)
     .agg(luas=("luas_panen_ha", "sum"), produksi=("produksi_ton", "sum"), oni=("oni_rata2", "first"))
@@ -76,7 +96,10 @@ c4.metric(
 
 st.markdown("")
 
-# Container Grafik: Tren Nasional
+
+# ==============================================================================
+# 3. VISUALISASI EKSEKUTIF: TREN PRODUKSI & PRODUKTIVITAS NASIONAL
+# ==============================================================================
 with st.container(border=True):
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(
@@ -113,6 +136,10 @@ with st.container(border=True):
     fig.update_yaxes(title_text="Produktivitas (ku/ha)", range=[49, 55], secondary_y=True)
     st.plotly_chart(fig, use_container_width=True)
 
+
+# ==============================================================================
+# 4. RINGKASAN MODUL DASHBOARD
+# ==============================================================================
 st.subheader("Ringkasan Fitur Dashboard")
 col_a, col_b, col_c = st.columns(3)
 with col_a:

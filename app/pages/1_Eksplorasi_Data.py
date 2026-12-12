@@ -1,3 +1,13 @@
+"""
+Tahap 5 — Deployment: Halaman Eksplorasi Data Interaktif (CRISP-DM: Data Understanding & Deployment)
+
+Menyediakan analisis eksploratif interaktif terhadap dataset utama panel 34 provinsi (238 x 24)
+dan dataset pendukung deret waktu bulanan nasional (84 x 9) periode 2018–2024:
+1. Perbandingan tren produktivitas padi dan curah hujan tahunan antarprovinsi.
+2. Analisis pola musiman panen raya bulanan dan keterkaitannya dengan indeks NOAA ONI.
+3. Analisis bivariat variabel iklim terhadap produktivitas dengan korelasi Pearson dan garis regresi linear.
+"""
+
 import sys
 from pathlib import Path
 
@@ -8,6 +18,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
+# ==============================================================================
+# KONFIGURASI APLIKASI, DIREKTORI & PEMETAAN SPASIAL
+# ==============================================================================
 PAGE_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = PAGE_ROOT.parent
 if str(PAGE_ROOT) not in sys.path:
@@ -29,6 +42,7 @@ st.set_page_config(page_title="Eksplorasi Data", layout="wide")
 apply_modern_ui()
 render_sidebar_nav()
 
+# Pengelompokan spasial 34 provinsi ke dalam 6 gugus pulau untuk segmentasi visual EDA
 KELOMPOK_WILAYAH = {
     "Sumatera": {
         "ACEH", "SUMATERA UTARA", "SUMATERA BARAT", "RIAU", "JAMBI",
@@ -69,7 +83,11 @@ NAMA_VARIABEL = {
 }
 
 
+# ==============================================================================
+# 1. DATA LOADING & FEATURE ENRICHMENT SPASIAL
+# ==============================================================================
 def petakan_pulau(nama_prov: str) -> str:
+    """Memetakan nama provinsi ke kategori gugus pulau Indonesia."""
     for pulau, daftar in KELOMPOK_WILAYAH.items():
         if nama_prov in daftar:
             return pulau
@@ -78,6 +96,7 @@ def petakan_pulau(nama_prov: str) -> str:
 
 @st.cache_data
 def muat_dataset_eda():
+    """Memuat dataset tahunan 34 provinsi (plus fitur gugus pulau) dan deret waktu bulanan nasional."""
     df_tahunan = pd.read_csv(DATA_DIR / "dataset_final_padi_iklim_2018_2024.csv")
     df_tahunan["gugus_pulau"] = df_tahunan["provinsi"].apply(petakan_pulau)
     df_bulanan = pd.read_csv(
@@ -98,6 +117,10 @@ tab_prov, tab_bulanan, tab_iklim = st.tabs([
     "Hubungan Variabel Iklim",
 ])
 
+
+# ==============================================================================
+# 2. ANALISIS TREN TEMPORAL & KOMPARASI ANTARPROVINSI
+# ==============================================================================
 with tab_prov:
     with st.container(border=True):
         pilihan_prov = st.multiselect(
@@ -151,6 +174,10 @@ with tab_prov:
                 hide_index=True,
             )
 
+
+# ==============================================================================
+# 3. ANALISIS POLA MUSIMAN & DERET WAKTU ENSO BULANAN (84 BULAN)
+# ==============================================================================
 with tab_bulanan:
     bulan_urut = [
         "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -160,6 +187,7 @@ with tab_bulanan:
     df_b["produksi_juta_ton"] = df_b["produksi_nasional_ton"] / 1e6
     df_b["tahun_label"] = df_b["tahun"].astype(str)
 
+    # Identifikasi pola musiman & pergeseran puncak panen raya (Maret vs April pasca-El Nino)
     with st.container(border=True):
         fig_musim = px.line(
             df_b.sort_values(["tahun", "bulan"]),
@@ -176,6 +204,7 @@ with tab_bulanan:
         fig_musim.update_layout(hovermode="x unified")
         st.plotly_chart(fig_musim, use_container_width=True)
 
+    # Deret waktu ganda: dinamika produksi padi bulanan terhadap fase El Nino / La Nina (NOAA ONI)
     with st.container(border=True):
         fig_ts = make_subplots(specs=[[{"secondary_y": True}]])
         fig_ts.add_trace(
@@ -206,6 +235,10 @@ with tab_bulanan:
         fig_ts.update_yaxes(title_text="Indeks ONI (°C)", secondary_y=True)
         st.plotly_chart(fig_ts, use_container_width=True)
 
+
+# ==============================================================================
+# 4. ANALISIS BIVARIAT: KORELASI PEARSON & GARIS TREN LINEAR (OLS)
+# ==============================================================================
 with tab_iklim:
     with st.container(border=True):
         k1, k2 = st.columns([2, 1])
@@ -221,6 +254,7 @@ with tab_iklim:
     df_scatter["tahun_label"] = df_scatter["tahun"].astype(str)
     kolom_warna = "gugus_pulau" if mode_warna == "Gugus Pulau" else "tahun_label"
 
+    # Perhitungan koefisien korelasi Pearson (r) dan garis regresi linear OLS (derajat 1)
     x_arr = df_scatter[fitur_x].to_numpy(dtype=float)
     y_arr = df_scatter["produktivitas_ku_ha"].to_numpy(dtype=float)
     r_pearson = float(np.corrcoef(x_arr, y_arr)[0, 1])

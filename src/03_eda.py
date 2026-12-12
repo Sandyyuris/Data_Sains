@@ -1,7 +1,18 @@
+"""
+Tahap 3 — Exploratory Data Analysis / EDA (CRISP-DM: Data Understanding)
+
+Skrip ini menganalisis dataset utama panel provinsi (238 x 24) dan dataset pendukung
+bulanan nasional (84 x 9) periode 2018–2024 untuk menghasilkan:
+1. 5 tabel ringkasan statistik (statistik deskriptif, tren nasional, korelasi,
+   pola musiman bulanan, serta daftar lengkap outlier berbasis metode IQR).
+2. 16 grafik formal terpisah (300 DPI) yang mencakup analisis tren temporal,
+   sebaran spasial, musiman, distribusi & outlier, multikolinearitas, dan bivariat.
+"""
+
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")  # Simpan gambar tanpa membuka jendela pop-up
+matplotlib.use("Agg")
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
@@ -9,7 +20,9 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-# Path otomatis mengarah ke folder utama proyek
+# ==============================================================================
+# KONFIGURASI DIREKTORI, GAYA VISUALISASI & DEFINISI VARIABEL
+# ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
 FIG_DIR = BASE_DIR / "outputs" / "figures"
@@ -18,7 +31,6 @@ METRIC_DIR = BASE_DIR / "outputs" / "metrics"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 METRIC_DIR.mkdir(parents=True, exist_ok=True)
 
-# Pengaturan gaya grafik formal (tanpa bold selektif)
 sns.set_theme(style="whitegrid", context="paper")
 plt.rcParams.update({
     "figure.dpi": 150,
@@ -88,15 +100,18 @@ LABEL_FITUR = {
 }
 
 
+# ==============================================================================
+# 1. DATA LOADING & UTILITAS VISUALISASI
+# ==============================================================================
 def _rapikan_sumbu(ax, buang_kanan: bool = True) -> None:
-    """Menghilangkan garis bingkai atas (dan kanan) agar tampilan grafik bersih dan formal."""
+    """Menghilangkan garis bingkai atas dan kanan pada sumbu grafik."""
     ax.spines["top"].set_visible(False)
     if buang_kanan:
         ax.spines["right"].set_visible(False)
 
 
 def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Memuat dataset utama (provinsi tahunan) dan dataset pendukung (nasional bulanan)."""
+    """Memuat dataset utama (panel provinsi tahunan) dan dataset pendukung (nasional bulanan)."""
     path_prov = PROCESSED_DIR / "dataset_final_padi_iklim_2018_2024.csv"
     path_bul = PROCESSED_DIR / "dataset_bulanan_nasional_2018_2024.csv"
 
@@ -105,9 +120,12 @@ def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame]:
     return df_prov, df_bul
 
 
+# ==============================================================================
+# 2. STATISTIK DESKRIPTIF, KORELASI & DETEKSI OUTLIER (TABEL RINGKASAN)
+# ==============================================================================
 def export_summary_tables(df_prov: pd.DataFrame, df_bul: pd.DataFrame) -> None:
-    """Menyimpan 5 tabel ringkasan statistik, korelasi, pola bulanan, dan daftar lengkap outlier IQR."""
-    # 1. Statistik deskriptif lengkap (termasuk median dan IQR)
+    """Mengekspor 5 tabel ringkasan EDA: statistik deskriptif, tren, korelasi, musiman, dan outlier IQR."""
+    # Descriptive Statistics: ukuran pemusatan, sebaran, median, dan Interquartile Range (IQR)
     kolom_num = [c for c in df_prov.columns if c not in ["tahun", "provinsi"]]
     desc = df_prov[kolom_num].describe().T
     desc["median"] = df_prov[kolom_num].median()
@@ -115,7 +133,7 @@ def export_summary_tables(df_prov: pd.DataFrame, df_bul: pd.DataFrame) -> None:
     desc = desc[["count", "mean", "std", "min", "25%", "median", "75%", "iqr", "max"]].round(3)
     desc.to_csv(METRIC_DIR / "eda_statistik_deskriptif.csv")
 
-    # 2. Ringkasan nasional per tahun
+    # Temporal Summary: agregasi luas panen, produksi, produktivitas tertimbang, & iklim nasional per tahun
     tahunan = (
         df_prov.groupby("tahun", as_index=False)
         .agg(
@@ -134,7 +152,7 @@ def export_summary_tables(df_prov: pd.DataFrame, df_bul: pd.DataFrame) -> None:
     ) * 10
     tahunan.round(3).to_csv(METRIC_DIR / "eda_ringkasan_tahunan_nasional.csv", index=False)
 
-    # 3. Korelasi Pearson & Spearman terhadap produktivitas_ku_ha
+    # Correlation Analysis: uji hubungan linear (Pearson) & monotonik (Spearman) terhadap target
     kor_rows = []
     for col in FITUR_IKLIM:
         kor_rows.append({
@@ -151,7 +169,7 @@ def export_summary_tables(df_prov: pd.DataFrame, df_bul: pd.DataFrame) -> None:
     )
     df_kor.to_csv(METRIC_DIR / "eda_korelasi_target.csv", index=False)
 
-    # 4. Ringkasan produksi bulanan nasional per tahun
+    # Seasonality Analysis: identifikasi bulan puncak panen & proporsi produksi awal tahun vs panen raya
     ringkas_bul = []
     for thn, grp in df_bul.groupby("tahun"):
         tot = grp["produksi_nasional_ton"].sum()
@@ -173,7 +191,7 @@ def export_summary_tables(df_prov: pd.DataFrame, df_bul: pd.DataFrame) -> None:
         METRIC_DIR / "eda_ringkasan_produksi_bulanan.csv", index=False
     )
 
-    # 5. Daftar lengkap seluruh outlier IQR (target per tahun, target global, dan seluruh fitur iklim)
+    # Outlier Detection (Metode 1,5 x IQR): deteksi outlier target per tahun serta target & fitur iklim global
     outlier_rows = []
     for thn, grp in df_prov.groupby("tahun"):
         q1, q3 = grp["produktivitas_ku_ha"].quantile([0.25, 0.75])
@@ -213,8 +231,11 @@ def export_summary_tables(df_prov: pd.DataFrame, df_bul: pd.DataFrame) -> None:
     print(f"[Tabel] 5 file ringkasan EDA (termasuk daftar lengkap outlier IQR) tersimpan di {METRIC_DIR}.")
 
 
+# ==============================================================================
+# 3. ANALISIS TREN TEMPORAL & SEBARAN SPASIAL (GRAFIK 01–04)
+# ==============================================================================
 def plot_01_tren_produksi_produktivitas(df_prov: pd.DataFrame) -> None:
-    """Grafik 01: Tren Total Produksi dan Produktivitas Tertimbang Nasional (2018-2024)."""
+    """Grafik 01: Tren Total Produksi dan Produktivitas Tertimbang Nasional (2018–2024)."""
     tahunan = (
         df_prov.groupby("tahun", as_index=False)
         .agg(luas=("luas_panen_ha", "sum"), produksi=("produksi_ton", "sum"))
@@ -262,7 +283,7 @@ def plot_01_tren_produksi_produktivitas(df_prov: pd.DataFrame) -> None:
 
 
 def plot_02_tren_indeks_oni(df_prov: pd.DataFrame) -> None:
-    """Grafik 02: Rata-rata Tahunan Indeks ONI NOAA (2018-2024)."""
+    """Grafik 02: Rata-rata Tahunan Indeks ONI NOAA (2018–2024)."""
     tahunan = df_prov.groupby("tahun", as_index=False)["oni_rata2"].first()
     warna_oni = [
         "#C44E52" if v >= 0.5 else ("#4C72B0" if v <= -0.5 else "#8C8C8C")
@@ -297,7 +318,7 @@ def plot_02_tren_indeks_oni(df_prov: pd.DataFrame) -> None:
 
 
 def plot_03_top10_produksi(df_prov: pd.DataFrame) -> None:
-    """Grafik 03: Sepuluh Provinsi dengan Rata-rata Produksi Padi Tertinggi (2018-2024)."""
+    """Grafik 03: Sepuluh Provinsi Sentra dengan Rata-rata Produksi Padi Tertinggi (2018–2024)."""
     top10 = (
         df_prov.groupby("provinsi", as_index=False)["produksi_ton"]
         .mean()
@@ -324,7 +345,7 @@ def plot_03_top10_produksi(df_prov: pd.DataFrame) -> None:
 
 
 def plot_04_produktivitas_seluruh_provinsi(df_prov: pd.DataFrame) -> None:
-    """Grafik 04: Rata-rata Produktivitas Padi Seluruh 34 Provinsi (2018-2024)."""
+    """Grafik 04: Disparitas Rata-rata Produktivitas Padi Seluruh 34 Provinsi (2018–2024)."""
     all_yld = (
         df_prov.groupby("provinsi", as_index=False)["produktivitas_ku_ha"]
         .mean()
@@ -357,8 +378,11 @@ def plot_04_produktivitas_seluruh_provinsi(df_prov: pd.DataFrame) -> None:
     print("[04/16] 04_produktivitas_seluruh_provinsi.png tersimpan.")
 
 
+# ==============================================================================
+# 4. ANALISIS POLA MUSIMAN & DERET WAKTU BULANAN (GRAFIK 05–06)
+# ==============================================================================
 def plot_05_pola_musiman_bulanan(df_bul: pd.DataFrame) -> None:
-    """Grafik 05: Pola Musiman Produksi Padi Bulanan Nasional per Tahun (Formal & Seragam)."""
+    """Grafik 05: Pola Musiman dan Pergeseran Puncak Panen Produksi Padi Bulanan Nasional."""
     fig, ax = plt.subplots(figsize=(10.5, 5.6))
     palet_tahun = sns.color_palette("tab10", n_colors=df_bul["tahun"].nunique())
     markers = ["o", "s", "^", "D", "v", "P", "X"]
@@ -426,8 +450,11 @@ def plot_06_deret_waktu_bulanan_oni(df_bul: pd.DataFrame) -> None:
     print("[06/16] 06_deret_waktu_produksi_bulanan_oni.png tersimpan.")
 
 
+# ==============================================================================
+# 5. ANALISIS DISTRIBUSI & DETEKSI OUTLIER (GRAFIK 07–10)
+# ==============================================================================
 def plot_07_histogram_produktivitas(df_prov: pd.DataFrame) -> None:
-    """Grafik 07: Histogram dan Estimasi Kepadatan (KDE) Variabel Target Produktivitas."""
+    """Grafik 07: Distribusi Frekuensi dan Estimasi Kepadatan (KDE) Variabel Target."""
     fig, ax = plt.subplots(figsize=(9.5, 5.2))
     sns.histplot(
         df_prov["produktivitas_ku_ha"], bins=22, kde=True,
@@ -457,14 +484,14 @@ def plot_07_histogram_produktivitas(df_prov: pd.DataFrame) -> None:
 
 
 def plot_08_boxplot_per_tahun(df_prov: pd.DataFrame) -> None:
-    """Grafik 08: Sebaran dan Deteksi Seluruh Outlier Produktivitas per Tahun (Tanpa Label Spesifik)."""
+    """Grafik 08: Sebaran dan Deteksi Outlier Produktivitas Padi per Tahun (Metode 1,5 x IQR)."""
     fig, ax = plt.subplots(figsize=(10, 5.4))
     sns.boxplot(
         data=df_prov, x="tahun", y="produktivitas_ku_ha",
         color="#DCE6F1", width=0.52, linewidth=1.1, showfliers=False, ax=ax
     )
 
-    # Identifikasi seluruh observasi normal vs seluruh outlier (1,5 x IQR) per tahun
+    # Outlier Detection: pisahkan observasi dalam rentang IQR vs outlier per tahun
     status_list = []
     for _, grp in df_prov.groupby("tahun"):
         q1_y, q3_y = grp["produktivitas_ku_ha"].quantile([0.25, 0.75])
@@ -510,7 +537,7 @@ def plot_08_boxplot_per_tahun(df_prov: pd.DataFrame) -> None:
 
 
 def plot_09_boxplot_per_provinsi(df_prov: pd.DataFrame) -> None:
-    """Grafik 09: Sebaran dan Outlier Produktivitas Padi Seluruh 34 Provinsi (2018-2024)."""
+    """Grafik 09: Sebaran dan Outlier Produktivitas Padi Seluruh 34 Provinsi (2018–2024)."""
     urutan_prov = (
         df_prov.groupby("provinsi")["produktivitas_ku_ha"]
         .median()
@@ -543,7 +570,7 @@ def plot_09_boxplot_per_provinsi(df_prov: pd.DataFrame) -> None:
 
 
 def plot_10_boxplot_outlier_iklim(df_prov: pd.DataFrame) -> None:
-    """Grafik 10: Sebaran dan Deteksi Seluruh Outlier Variabel Iklim (Skala Z-Score)."""
+    """Grafik 10: Sebaran dan Deteksi Outlier Variabel Iklim pada Skala Z-Score."""
     fitur_ringkas = [
         "curah_hujan_tahunan_mm", "curah_hujan_kemarau_mm", "jumlah_bulan_kering",
         "suhu_rata2_c", "suhu_maks_tahunan_c", "suhu_min_tahunan_c",
@@ -551,6 +578,7 @@ def plot_10_boxplot_outlier_iklim(df_prov: pd.DataFrame) -> None:
         "kelembapan_tanah_rata2", "kelembapan_tanah_min",
         "anomali_hujan_mm", "anomali_suhu_c", "anomali_kelembapan_tanah", "oni_rata2",
     ]
+    # Standarisasi Z-Score untuk membandingkan sebaran & outlier antar-variabel berbeda satuan
     z_df = pd.DataFrame({
         LABEL_FITUR[c]: (df_prov[c] - df_prov[c].mean()) / df_prov[c].std(ddof=0)
         for c in fitur_ringkas
@@ -576,8 +604,11 @@ def plot_10_boxplot_outlier_iklim(df_prov: pd.DataFrame) -> None:
     print("[10/16] 10_boxplot_outlier_variabel_iklim.png tersimpan.")
 
 
+# ==============================================================================
+# 6. ANALISIS KORELASI, MULTIKOLINEARITAS & BIVARIAT (GRAFIK 11–16)
+# ==============================================================================
 def plot_11_matriks_korelasi(df_prov: pd.DataFrame) -> None:
-    """Grafik 11: Matriks Korelasi Pearson antara Produktivitas Padi dan Indikator Iklim."""
+    """Grafik 11: Matriks Korelasi Pearson untuk Deteksi Multikolinearitas Indikator Iklim."""
     kolom_matriks = [
         "produktivitas_ku_ha", "curah_hujan_tahunan_mm", "curah_hujan_kemarau_mm",
         "jumlah_bulan_kering", "jumlah_bulan_basah", "suhu_rata2_c",
@@ -607,7 +638,7 @@ def plot_11_matriks_korelasi(df_prov: pd.DataFrame) -> None:
 
 
 def plot_12_peringkat_korelasi(df_prov: pd.DataFrame) -> None:
-    """Grafik 12: Peringkat Koefisien Korelasi Pearson Seluruh 19 Variabel Iklim terhadap Target."""
+    """Grafik 12: Peringkat Koefisien Korelasi Pearson 19 Variabel Iklim terhadap Target."""
     kor_target = df_prov[FITUR_IKLIM].corrwith(df_prov["produktivitas_ku_ha"]).sort_values()
     label_y = [LABEL_FITUR.get(c, c) for c in kor_target.index]
     warna_kor = ["#4C72B0" if v >= 0 else "#C44E52" for v in kor_target.values]
@@ -635,8 +666,9 @@ def plot_12_peringkat_korelasi(df_prov: pd.DataFrame) -> None:
 
 
 def plot_13_to_16_scatter_iklim(df_prov: pd.DataFrame) -> None:
-    """Grafik 13-16: Empat Diagram Pencar Terpisah Variabel Iklim Utama vs Produktivitas."""
+    """Grafik 13–16: Analisis Bivariat Variabel Iklim Utama terhadap Produktivitas berdasarkan Fase ENSO."""
     df_sc = df_prov.copy()
+    # Kategorisasi fase ENSO tahunan berdasarkan ambang batas resmi NOAA (±0,5 °C)
     df_sc["fase_enso"] = np.where(
         df_sc["oni_rata2"] >= 0.5, "El Niño (ONI >= +0,5)",
         np.where(df_sc["oni_rata2"] <= -0.5, "La Niña (ONI <= -0,5)", "Netral (-0,5 < ONI < +0,5)"),
@@ -685,6 +717,9 @@ def plot_13_to_16_scatter_iklim(df_prov: pd.DataFrame) -> None:
         print(f"[{nomor}/16] {nama_file} tersimpan.")
 
 
+# ==============================================================================
+# EKSEKUSI PIPELINE EXPLORATORY DATA ANALYSIS (EDA)
+# ==============================================================================
 if __name__ == "__main__":
     df_prov, df_bul = load_datasets()
     export_summary_tables(df_prov, df_bul)

@@ -1,3 +1,14 @@
+"""
+Tahap 5 — Deployment: Halaman Simulasi Skenario & Proyeksi Pasokan (CRISP-DM: Deployment)
+
+Menyediakan antarmuka inferensi langsung (what-if scenario simulator) bagi ketiga model
+regresi hasil refit penuh (2018–2024): Ridge Regression, XGBoost, dan Random Forest.
+1. Simulasi per provinsi: membandingkan prediksi produktivitas (ku/ha) dan estimasi
+   volume produksi gabah (ton) pada berbagai skenario anomali iklim dan luas panen.
+2. Proyeksi nasional (34 provinsi): inferensi batch serentak untuk mengestimasi total
+   pasokan beras nasional serta produktivitas tertimbang tahun 2025–2028.
+"""
+
 import json
 import sys
 from pathlib import Path
@@ -8,6 +19,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+# ==============================================================================
+# KONFIGURASI APLIKASI, DIREKTORI & PRESET SKENARIO ANOMALI IKLIM
+# ==============================================================================
 PAGE_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = PAGE_ROOT.parent
 if str(PAGE_ROOT) not in sys.path:
@@ -33,6 +47,7 @@ MODEL_COLORS = {
     "Random Forest": "#16A34A",
 }
 
+# Definisi parameter skenario anomali iklim (Normal, El Nino Sedang/Kuat, dan La Nina)
 SKENARIO_IKLIM = {
     "Normal / Netral (Baseline 7 Tahun)": {
         "delta_hujan_pct": 0.0,
@@ -81,8 +96,11 @@ SKENARIO_IKLIM = {
 }
 
 
+# ==============================================================================
+# 1. MODEL LOADING & REKONSTRUKSI FITUR INFERENSI (FEATURE PIPELINE)
+# ==============================================================================
 def render_section_label(text: str) -> None:
-    """Menampilkan judul kecil yang rapi di atas baris kartu metrik."""
+    """Menampilkan sublabel bagian di atas baris kartu metrik KPI."""
     st.markdown(
         f"<p style='font-size:0.95rem; font-weight:600; color:#1E3A8A; "
         f"margin:0.75rem 0 0.35rem 0; letter-spacing:0.01em;'>{text}</p>",
@@ -92,6 +110,7 @@ def render_section_label(text: str) -> None:
 
 @st.cache_resource
 def muat_semua_model():
+    """Memuat artefak pipeline 3 model terlatih (refit 2018–2024) dan metadata baseline provinsi."""
     with open(MODELS_DIR / "model_metadata.json", "r", encoding="utf-8") as f:
         meta = json.load(f)
 
@@ -117,10 +136,11 @@ def susun_fitur_simulasi(
     bulan_la_nina: int,
     semua_fitur: list[str],
 ) -> pd.DataFrame:
-    """Membentuk 1 baris fitur input yang konsisten dengan pipeline pelatihan."""
+    """Membentuk vektor fitur skenario (1 baris) yang selaras dengan skema pipeline pelatihan."""
     row = dict(baseline_iklim)
     row["provinsi"] = prov
 
+    # Perturbasi variabel iklim lokal terhadap baseline 7 tahun dengan batas fisik agroklimatologi
     faktor_hujan = 1.0 + (delta_hujan_pct / 100.0)
     hujan_baru = max(200.0, baseline_iklim["curah_hujan_tahunan_mm"] * faktor_hujan)
     kemarau_baru = max(0.0, baseline_iklim["curah_hujan_kemarau_mm"] * faktor_hujan)
@@ -137,10 +157,12 @@ def susun_fitur_simulasi(
     row["kelembapan_tanah_rata2"] = tanah_baru
     row["kelembapan_tanah_min"] = min(1.0, max(0.05, baseline_iklim["kelembapan_tanah_min"] + delta_tanah))
 
+    # Feature Engineering Konsisten: hitung ulang anomali lokal terhadap baseline provinsi
     row["anomali_hujan_mm"] = hujan_baru - baseline_iklim["curah_hujan_tahunan_mm"]
     row["anomali_suhu_c"] = delta_suhu_c
     row["anomali_kelembapan_tanah"] = tanah_baru - baseline_iklim["kelembapan_tanah_rata2"]
 
+    # Indikator anomali iklim global (ENSO / NOAA ONI)
     row["oni_rata2"] = oni_rata2
     row["oni_maks"] = oni_maks
     row["oni_min"] = oni_min
@@ -166,8 +188,9 @@ tab_prov, tab_nas = st.tabs([
     "Proyeksi Nasional 34 Provinsi (Tahun 2025–2028)",
 ])
 
+
 # ==============================================================================
-# TAB 1: SIMULASI PER PROVINSI
+# 2. INFERENSI SKENARIO PER PROVINSI (WHAT-IF ANALYSIS & KOMPARASI 3 MODEL)
 # ==============================================================================
 with tab_prov:
     with st.container(border=True):
@@ -188,6 +211,7 @@ with tab_prov:
             oni_val = st.slider("Rata-rata Indeks ONI (°C)", -2.0, 2.5, float(preset["oni_rata2"]), 0.1)
             d_luas_pct = st.slider("Perubahan Luas Panen vs 2024 (%)", -20.0, 20.0, 0.0, 1.0)
 
+    # Pembentukan input fitur skenario & penyesuaian luas panen simulasi
     base_info = meta["province_baselines"][prov_pilih]
     luas_sim = base_info["luas_panen_ha_2024"] * (1.0 + d_luas_pct / 100.0)
 
@@ -209,6 +233,7 @@ with tab_prov:
         semua_fitur=semua_fitur,
     )
 
+    # Inferensi Paralel 3 Model & Konversi Pasokan: Produksi (ton) = (Produktivitas x Luas Panen) / 10
     st.subheader(f"Hasil Prediksi 3 Model — {prov_pilih} ({tahun_target})")
     hasil_rows = []
     for nama_m in urutan_model:
@@ -246,6 +271,7 @@ with tab_prov:
     st.markdown("")
     df_comp = pd.DataFrame(hasil_rows).drop(columns=["Label"])
 
+    # Komparasi visual prediksi 3 model terhadap baseline aktual 2024 & rata-rata historis 2018–2024
     with st.container(border=True):
         fig_bar = go.Figure()
         fig_bar.add_trace(
@@ -259,7 +285,6 @@ with tab_prov:
                 name=f"Prediksi {tahun_target}",
             )
         )
-        # Garis acuan penuh dari ujung kiri ke ujung kanan (overlay axis x2)
         fig_bar.add_trace(
             go.Scatter(
                 x=[0, 1],
@@ -316,8 +341,9 @@ with tab_prov:
         st.markdown("**Tabel Rincian Hasil Simulasi**")
         st.dataframe(df_comp, use_container_width=True, hide_index=True)
 
+
 # ==============================================================================
-# TAB 2: PROYEKSI NASIONAL 34 PROVINSI
+# 3. INFERENSI BATCH & PROYEKSI PASOKAN NASIONAL (34 PROVINSI)
 # ==============================================================================
 with tab_nas:
     with st.container(border=True):
@@ -327,6 +353,7 @@ with tab_nas:
         sken_nas = c_n2.selectbox("Skenario Iklim Nasional:", list(SKENARIO_IKLIM.keys()), index=1, key="sken_nas")
         luas_nas_pct = c_n3.slider("Asumsi Perubahan Luas Panen Nasional vs 2024 (%)", -10.0, 10.0, 0.0, 0.5)
 
+    # Konstruksi matriks fitur batch untuk seluruh 34 provinsi berdasarkan skenario terpilih
     p_nas = SKENARIO_IKLIM[sken_nas]
     baris_X = []
     luas_list = []
@@ -367,6 +394,7 @@ with tab_nas:
         "produksi_2024_ton": prod_2024_list,
     })
 
+    # Batch Inference 3 Model & Agregasi Nasional (Total Produksi + Produktivitas Tertimbang)
     nas_summary = []
     for nama_m in urutan_model:
         preds_yld = models[nama_m].predict(X_nas_all)
@@ -409,6 +437,7 @@ with tab_nas:
 
     st.markdown("")
 
+    # Visualisasi proyeksi 10 provinsi lumbung padi utama & ekspor tabel 34 provinsi
     with st.container(border=True):
         top10_nas = df_nas_out.nlargest(10, "produksi_2024_ton").copy()
         melt_cols = [f"prod_{m.lower().replace(' ', '_')}_ton" for m in urutan_model]

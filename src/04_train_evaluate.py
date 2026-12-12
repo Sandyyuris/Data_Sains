@@ -1,9 +1,20 @@
+"""
+Tahap 4 — Modeling, Validation, Evaluation & Interpretation (CRISP-DM: Modeling & Evaluation)
+
+Skrip ini melatih, menyetel, mengevaluasi, dan mengekspor 3 algoritma regresi
+(Ridge Regression, Random Forest, dan XGBoost) untuk memprediksi produktivitas padi (ku/ha):
+1. Seleksi fitur bebas data leakage & preprocessing terintegrasi dalam sklearn Pipeline.
+2. Pembagian data kronologis Out-of-Time (Latih 2018–2023 vs Uji 2024) + Leave-One-Year-Out CV.
+3. Evaluasi komparatif (RMSE, MAE, MAPE, R²), analisis residual, dan Permutation Feature Importance.
+4. Penyimpanan artefak model (versi evaluasi & refit penuh 2018–2024) serta 6 grafik formal (17–22).
+"""
+
 import json
 from pathlib import Path
 
 import joblib
 import matplotlib
-matplotlib.use("Agg")  # Simpan gambar tanpa membuka jendela pop-up
+matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -25,7 +36,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from xgboost import XGBRegressor
 
-# Path otomatis mengarah ke folder utama proyek
+# ==============================================================================
+# KONFIGURASI DIREKTORI, VISUALISASI & SELEKSI FITUR (ANTI-DATA LEAKAGE)
+# ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
 MODELS_DIR = BASE_DIR / "models"
@@ -35,7 +48,6 @@ METRIC_DIR = BASE_DIR / "outputs" / "metrics"
 for folder in [MODELS_DIR, FIG_DIR, METRIC_DIR]:
     folder.mkdir(parents=True, exist_ok=True)
 
-# Pengaturan gaya grafik formal (seragam dengan 03_eda.py, tanpa bold selektif)
 sns.set_theme(style="whitegrid", context="paper")
 plt.rcParams.update({
     "figure.dpi": 150,
@@ -57,6 +69,9 @@ plt.rcParams.update({
     "grid.linewidth": 0.6,
 })
 
+# Feature Selection & Data Leakage Prevention:
+# Kolom 'luas_panen_ha', 'produksi_ton', dan 'tahun' sengaja dikeluarkan dari matriks fitur (X)
+# agar bebas kebocoran rumus identitas dan model murni mempelajari faktor wilayah serta iklim.
 TARGET = "produktivitas_ku_ha"
 FITUR_KATEGORIK = ["provinsi"]
 FITUR_NUMERIK = [
@@ -106,13 +121,16 @@ LABEL_FITUR = {
 }
 
 
+# ==============================================================================
+# 1. DATA LOADING & UTILITAS METRIK
+# ==============================================================================
 def _rapikan_sumbu(ax) -> None:
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
 
 def _make_ohe() -> OneHotEncoder:
-    """Kompatibel dengan scikit-learn versi lama maupun baru."""
+    """Inisialisasi OneHotEncoder yang kompatibel lintas versi scikit-learn."""
     try:
         return OneHotEncoder(handle_unknown="ignore", sparse_output=False)
     except TypeError:
@@ -124,20 +142,27 @@ def _rmse(y_true, y_pred) -> float:
 
 
 def load_data() -> pd.DataFrame:
+    """Memuat dataset utama panel 34 provinsi (2018–2024)."""
     path = PROCESSED_DIR / "dataset_final_padi_iklim_2018_2024.csv"
     if not path.exists():
         raise FileNotFoundError(f"Dataset tidak ditemukan di {path}. Jalankan 02_prepare_dataset.py terlebih dahulu.")
     return pd.read_csv(path)
 
 
+# ==============================================================================
+# 2. PREPROCESSING PIPELINE & RUANG HYPERPARAMETER (3 ALGORITMA REGRESI)
+# ==============================================================================
 def build_model_configs() -> dict:
-    """Mendefinisikan pipeline dan ruang pencarian hyperparameter 3 algoritma regresi."""
+    """Mendefinisikan pipeline preprocessing (anti-leakage) dan grid hyperparameter 3 algoritma."""
+    # Preprocessing Model Linear: StandardScaler (fitur iklim) + OneHotEncoder (fixed effect provinsi)
     prep_scaled = ColumnTransformer(
         transformers=[
             ("num", StandardScaler(), FITUR_NUMERIK),
             ("cat", _make_ohe(), FITUR_KATEGORIK),
         ]
     )
+
+    # Preprocessing Model Berbasis Pohon: passthrough (invarian skala) + OneHotEncoder (provinsi)
     prep_tree = ColumnTransformer(
         transformers=[
             ("num", "passthrough", FITUR_NUMERIK),
@@ -146,12 +171,14 @@ def build_model_configs() -> dict:
     )
 
     return {
+        # Model 1: Linear dengan Regularisasi L2 (menangani multikolinearitas fitur iklim)
         "Ridge Regression": (
             Pipeline([("prep", prep_scaled), ("model", Ridge())]),
             {
                 "model__alpha": [0.05, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0],
             },
         ),
+        # Model 2: Ensemble Bagging berbasis pohon keputusan
         "Random Forest": (
             Pipeline([
                 ("prep", prep_tree),
@@ -164,6 +191,7 @@ def build_model_configs() -> dict:
                 "model__max_features": [0.6, 1.0],
             },
         ),
+        # Model 3: Ensemble Gradient Boosting berbasis pohon keputusan
         "XGBoost": (
             Pipeline([
                 ("prep", prep_tree),
@@ -186,8 +214,12 @@ def build_model_configs() -> dict:
     }
 
 
+# ==============================================================================
+# 3. PEMBAGIAN DATA, VALIDASI SILANG (LOYO-CV), TUNING & EVALUASI UJI 2024
+# ==============================================================================
 def train_and_evaluate(df: pd.DataFrame):
-    """Melatih 3 algoritma pada 2018-2023 (LOYO-CV) dan mengevaluasi pada tahun uji 2024."""
+    """Melatih 3 algoritma pada 2018–2023 (LOYO-CV) dan mengevaluasi pada tahun uji 2024."""
+    # Data Splitting (Out-of-Time Hold-Out): latih 2018–2023 (204 baris) vs uji 2024 (34 baris)
     train_df = df[df["tahun"] <= 2023].copy().reset_index(drop=True)
     test_df = df[df["tahun"] == 2024].copy().reset_index(drop=True)
 
@@ -198,7 +230,7 @@ def train_and_evaluate(df: pd.DataFrame):
     X_test = test_df[SEMUA_FITUR]
     y_test = test_df[TARGET]
 
-    # Leave-One-Year-Out Cross-Validation (6 fold untuk tahun 2018-2023)
+    # Cross-Validation: Leave-One-Year-Out CV (GroupKFold 6-fold berbasis tahun untuk mencegah temporal leakage)
     cv = GroupKFold(n_splits=train_df["tahun"].nunique())
     configs = build_model_configs()
 
@@ -212,6 +244,8 @@ def train_and_evaluate(df: pd.DataFrame):
 
     for nama_model, (pipeline, param_grid) in configs.items():
         print(f"-> Melatih & menyetel: {nama_model}...")
+
+        # Hyperparameter Tuning: GridSearchCV meminimalkan RMSE pada skema LOYO-CV
         gs = GridSearchCV(
             estimator=pipeline,
             param_grid=param_grid,
@@ -223,7 +257,7 @@ def train_and_evaluate(df: pd.DataFrame):
         gs.fit(X_train, y_train, groups=groups_train)
         best_est = gs.best_estimator_
 
-        # Evaluasi kestabilan CV (2018-2023)
+        # Validasi Kestabilan Cross-Validation (2018–2023): RMSE, MAE, dan R² lintas fold tahun
         cv_out = cross_validate(
             best_est,
             X_train,
@@ -238,14 +272,13 @@ def train_and_evaluate(df: pd.DataFrame):
             n_jobs=-1,
         )
 
-        # Prediksi pada tahun uji 2024 (out-of-time hold-out)
+        # Evaluasi Generalisasi pada Data Uji Out-of-Time (2024): RMSE, MAE, MAPE, dan R²
         y_pred_test = best_est.predict(X_test)
         rmse_test = _rmse(y_test, y_pred_test)
         mae_test = float(mean_absolute_error(y_test, y_pred_test))
         mape_test = float(mean_absolute_percentage_error(y_test, y_pred_test) * 100)
         r2_test = float(r2_score(y_test, y_pred_test))
 
-        # Simpan kolom prediksi ke tabel uji 2024
         slug = nama_model.lower().replace(" ", "_")
         df_pred_2024[f"pred_{slug}"] = np.round(y_pred_test, 4)
         df_pred_2024[f"error_{slug}"] = np.round(y_pred_test - y_test.values, 4)
@@ -268,6 +301,7 @@ def train_and_evaluate(df: pd.DataFrame):
             "best_params": gs.best_params_,
         }
 
+    # Seleksi Model Terbaik berdasarkan nilai RMSE terendah pada data uji 2024
     df_eval = pd.DataFrame(hasil_ringkasan).sort_values("test_rmse_2024").reset_index(drop=True)
     df_eval.to_csv(METRIC_DIR / "model_komparasi_evaluasi.csv", index=False)
     df_pred_2024.to_csv(METRIC_DIR / "model_prediksi_uji_2024.csv", index=False)
@@ -282,11 +316,15 @@ def train_and_evaluate(df: pd.DataFrame):
     return df_eval, df_pred_2024, fitted_models, train_df, test_df
 
 
+# ==============================================================================
+# 4. INTERPRETABILITAS MODEL: PERMUTATION FEATURE IMPORTANCE
+# ==============================================================================
 def compute_feature_importance(best_est, df: pd.DataFrame) -> pd.DataFrame:
-    """Menghitung Permutation Feature Importance pada data multi-tahun (2018-2024) agar variasi ENSO terbaca."""
+    """Menghitung Permutation Feature Importance pada panel 2018–2024 agar variasi ENSO antar-tahun terbaca."""
     X_all = df[SEMUA_FITUR]
     y_all = df[TARGET]
 
+    # Interpretabilitas model-agnostik: ukur kenaikan RMSE saat masing-masing fitur diacak (30 repetisi)
     perm = permutation_importance(
         best_est,
         X_all,
@@ -311,8 +349,11 @@ def compute_feature_importance(best_est, df: pd.DataFrame) -> pd.DataFrame:
     return df_imp
 
 
+# ==============================================================================
+# 5. MODEL PERSISTENCE & REFIT PRODUKSI (ARTEFAK DEPLOYMENT)
+# ==============================================================================
 def save_artifacts(df: pd.DataFrame, df_eval: pd.DataFrame, fitted_models: dict) -> None:
-    """Menyimpan KETIGA model (versi evaluasi & versi refit 2018-2024) serta metadata Streamlit."""
+    """Menyimpan artefak ketiga model (versi evaluasi & refit penuh 2018–2024) serta metadata aplikasi."""
     best_row = df_eval.iloc[0]
     best_name = str(best_row["model"])
     best_params = fitted_models[best_name]["best_params"]
@@ -321,10 +362,10 @@ def save_artifacts(df: pd.DataFrame, df_eval: pd.DataFrame, fitted_models: dict)
     for nama_model, info in fitted_models.items():
         slug = nama_model.lower().replace(" ", "_")
 
-        # 1. Simpan model versi evaluasi (latih 2018-2023)
+        # Model Evaluasi (latih 2018–2023): disimpan untuk audit & reproduksibilitas pengujian 2024
         joblib.dump(info["estimator"], MODELS_DIR / f"{slug}_eval_2018_2023.joblib")
 
-        # 2. Latih ulang pada seluruh data 2018-2024 untuk simulasi & proyeksi 2025/2026+
+        # Model Produksi (refit 2018–2024): dilatih ulang pasca-evaluasi untuk proyeksi skenario mendatang
         full_est = clone(info["estimator"])
         full_est.fit(df[SEMUA_FITUR], df[TARGET])
         file_name = f"{slug}.joblib"
@@ -334,7 +375,7 @@ def save_artifacts(df: pd.DataFrame, df_eval: pd.DataFrame, fitted_models: dict)
         if nama_model == best_name:
             joblib.dump(full_est, MODELS_DIR / "best_model.joblib")
 
-    # Simpan baseline 2024 & rata-rata iklim 7 tahun per provinsi untuk simulasi Streamlit
+    # Ekstraksi baseline 2024 & rata-rata iklim 7 tahun per provinsi sebagai referensi simulator
     baseline_prov = {}
     for prov, grp in df.groupby("provinsi"):
         row_2024 = grp.loc[grp["tahun"] == 2024].iloc[0]
@@ -366,6 +407,9 @@ def save_artifacts(df: pd.DataFrame, df_eval: pd.DataFrame, fitted_models: dict)
     print(f"[Model] Model terbaik ({best_name}) juga disimpan sebagai best_model.joblib.")
 
 
+# ==============================================================================
+# 6. VISUALISASI EVALUASI, DIAGNOSTIK RESIDUAL & INTERPRETABILITAS (GRAFIK 17–22)
+# ==============================================================================
 def plot_17_komparasi_rmse_mae(df_eval: pd.DataFrame) -> None:
     """Grafik 17: Perbandingan RMSE dan MAE Data Uji 2024 Antar-Algoritma."""
     x = np.arange(len(df_eval))
@@ -402,7 +446,7 @@ def plot_17_komparasi_rmse_mae(df_eval: pd.DataFrame) -> None:
 
 
 def plot_18_komparasi_r2(df_eval: pd.DataFrame) -> None:
-    """Grafik 18: Perbandingan Koefisien Determinasi (R²) CV 2018-2023 vs Uji 2024."""
+    """Grafik 18: Perbandingan Koefisien Determinasi (R²) CV 2018–2023 vs Uji 2024."""
     x = np.arange(len(df_eval))
     width = 0.34
 
@@ -473,7 +517,7 @@ def plot_19_aktual_vs_prediksi(best_name: str, y_test: pd.Series, y_pred: np.nda
 
 
 def plot_20_residual_model_terbaik(best_name: str, y_test: pd.Series, y_pred: np.ndarray) -> None:
-    """Grafik 20: Diagram Residual (Nilai Prediksi vs Residual) pada Data Uji 2024."""
+    """Grafik 20: Diagnostik Residual (Nilai Prediksi vs Residual) pada Data Uji 2024."""
     residual = y_test.values - y_pred
 
     fig, ax = plt.subplots(figsize=(8.8, 5.2))
@@ -500,7 +544,7 @@ def plot_20_residual_model_terbaik(best_name: str, y_test: pd.Series, y_pred: np
 
 
 def plot_21_error_per_provinsi(best_name: str, df_pred_2024: pd.DataFrame) -> None:
-    """Grafik 21: Selisih Prediksi terhadap Aktual Seluruh 34 Provinsi pada Tahun Uji 2024."""
+    """Grafik 21: Analisis Galat Prediksi per Provinsi pada Tahun Uji 2024."""
     slug = best_name.lower().replace(" ", "_")
     col_err = f"error_{slug}"
     df_plot = df_pred_2024[["provinsi", col_err]].sort_values(col_err)
@@ -556,6 +600,9 @@ def plot_22_feature_importance_iklim(best_name: str, df_imp: pd.DataFrame) -> No
     print("[22/22] 22_feature_importance_iklim_model_terbaik.png tersimpan.")
 
 
+# ==============================================================================
+# EKSEKUSI PIPELINE PEMODELAN, EVALUASI & VISUALISASI
+# ==============================================================================
 if __name__ == "__main__":
     df = load_data()
     df_eval, df_pred_2024, fitted_models, train_df, test_df = train_and_evaluate(df)

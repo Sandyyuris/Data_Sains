@@ -1,17 +1,28 @@
+"""
+Modul Utilitas Antarmuka & Gaya Visualisasi Dashboard (CRISP-DM: Deployment)
+
+Menyediakan konfigurasi tema terpusat untuk seluruh halaman Streamlit:
+1. Palet warna kategorikal dan aksen visual yang konsisten antar-halaman.
+2. Pengaturan tema CSS antarmuka, kartu metrik KPI, dan navigasi sidebar.
+3. Standardisasi tata letak grafik interaktif Plotly.
+"""
+
 import streamlit as st
 
-# Palet warna variatif & kontras tinggi untuk grafik garis / scatter multi-kategori
+# ==============================================================================
+# 1. KONFIGURASI PALET WARNA VISUALISASI
+# ==============================================================================
 PALETTE_CATEGORICAL = [
-    "#2563EB",  # Biru
-    "#EA580C",  # Oranye
-    "#16A34A",  # Hijau
-    "#9333EA",  # Ungu
-    "#E11D48",  # Merah Muda / Crimson
-    "#0891B2",  # Teal
-    "#CA8A04",  # Kuning Emas
-    "#4F46E5",  # Indigo
-    "#0D9488",  # Hijau Toska
-    "#DB2777",  # Magenta
+    "#2563EB",
+    "#EA580C",
+    "#16A34A",
+    "#9333EA",
+    "#E11D48",
+    "#0891B2",
+    "#CA8A04",
+    "#4F46E5",
+    "#0D9488",
+    "#DB2777",
 ]
 
 COLOR_PRIMARY = "#2563EB"
@@ -21,17 +32,20 @@ COLOR_CORAL = "#E11D48"
 COLOR_SLATE = "#64748B"
 
 
+# ==============================================================================
+# 2. TEMA ANTARMUKA & KOMPONEN UI (STREAMLIT CSS)
+# ==============================================================================
 def apply_modern_ui() -> None:
-    """Menerapkan tema putih-biru muda modern, hover container grafik, tab garis bawah, dan sidebar rapi."""
+    """Menerapkan tema antarmuka, tata letak kartu, metrik KPI, dan navigasi kustom."""
     st.markdown(
         """
         <style>
-        /* Sembunyikan navigasi bawaan Streamlit agar diganti navigasi custom */
+        /* Navigasi Sidebar Kustom */
         [data-testid="stSidebarNav"] {
             display: none !important;
         }
 
-        /* Latar utama dan sidebar */
+        /* Latar & Tipografi Utama */
         .stApp {
             background-color: #F8FBFF;
             color: #0F172A;
@@ -44,8 +58,6 @@ def apply_modern_ui() -> None:
             background-color: rgba(248, 251, 255, 0.88);
             backdrop-filter: blur(8px);
         }
-
-        /* Tipografi judul */
         h1 {
             color: #0F172A !important;
             font-weight: 700 !important;
@@ -58,7 +70,7 @@ def apply_modern_ui() -> None:
             letter-spacing: -0.01em;
         }
 
-        /* Navigasi Sidebar (pill biru muda tanpa bulatan/poin) */
+        /* Tautan Navigasi Sidebar */
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {
             background-color: transparent;
             border: 1px solid transparent;
@@ -82,7 +94,7 @@ def apply_modern_ui() -> None:
             font-weight: 600 !important;
         }
 
-        /* Container kartu untuk setiap grafik & panel dengan efek hover jelas */
+        /* Kontainer Kartu Visualisasi */
         [data-testid="stVerticalBlockBorderWrapper"] {
             background-color: #FFFFFF !important;
             border: 1px solid #D6E8F8 !important;
@@ -98,7 +110,7 @@ def apply_modern_ui() -> None:
             box-shadow: 0 12px 28px rgba(37, 99, 235, 0.14) !important;
         }
 
-        /* Kartu KPI Metrik: anti-terpotong dan ukuran huruf proporsional */
+        /* Kartu KPI Metrik */
         [data-testid="stMetric"] {
             background-color: #FFFFFF;
             border: 1px solid #DBEAFE;
@@ -138,7 +150,7 @@ def apply_modern_ui() -> None:
             font-size: 0.82rem !important;
         }
 
-        /* Tab navigasi: tanpa blok biru, cukup garis biru di bawah teks aktif */
+        /* Tab Navigasi */
         .stTabs [data-baseweb="tab-list"] {
             gap: 1.6rem;
             background-color: transparent !important;
@@ -170,7 +182,7 @@ def apply_modern_ui() -> None:
             height: 3px !important;
         }
 
-        /* Kotak info & tombol unduh */
+        /* Komponen Notifikasi & Tombol Unduh */
         .stAlert {
             background-color: #EFF6FF !important;
             border: 1px solid #BFDBFE !important;
@@ -196,14 +208,16 @@ def apply_modern_ui() -> None:
     )
 
 
+# ==============================================================================
+# 3. NAVIGASI SIDEBAR & STANDARDISASI GRAFIK PLOTLY
+# ==============================================================================
 def render_sidebar_nav() -> None:
-    """Menampilkan navigasi sidebar bergaya modern tanpa poin angka maupun bulatan radio."""
+    """Merender menu navigasi utama antar-halaman dashboard pada sidebar."""
     with st.sidebar:
         st.markdown(
             "<h2 style='margin-bottom:0.15rem; font-size:1.35rem; color:#0F172A;'>Navigasi Dashboard</h2>",
             unsafe_allow_html=True,
         )
-        
         st.page_link("Home.py", label="Ringkasan Nasional")
         st.page_link("pages/1_Eksplorasi_Data.py", label="Eksplorasi Data")
         st.page_link("pages/2_Evaluasi_Model.py", label="Evaluasi Model")
@@ -213,7 +227,7 @@ def render_sidebar_nav() -> None:
 
 
 def style_plotly(fig, title: str, height: int = 440):
-    """Menerapkan gaya Plotly putih bersih dengan grid biru sangat muda."""
+    """Menerapkan standardisasi tema, tipografi, grid, dan legenda pada grafik Plotly."""
     fig.update_layout(
         template="plotly_white",
         title=dict(

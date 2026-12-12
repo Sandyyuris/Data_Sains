@@ -1,10 +1,22 @@
+"""
+Tahap 2 — Data Cleaning, Feature Engineering & Integration (CRISP-DM: Data Preparation)
+
+Skrip ini memproses data mentah menjadi dua dataset siap analisis:
+1. Dataset Utama Pemodelan (238 x 24): panel tahunan 34 provinsi (2018–2024) hasil integrasi
+   BPS (target produktivitas padi), NASA POWER (iklim lokal + anomali), dan NOAA ONI (ENSO).
+2. Dataset Pendukung EDA & Dashboard (84 x 9): deret waktu bulanan nasional (2018–2024)
+   yang dipisahkan untuk mencegah data leakage pada pemodelan tingkat provinsi.
+"""
+
 import re
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
-# Path otomatis mengarah ke folder utama proyek
+# ==============================================================================
+# KONFIGURASI DIREKTORI & PEMETAAN REFERENSI
+# ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_BPS_DIR = BASE_DIR / "data" / "raw" / "bps"
 RAW_BULANAN_DIR = BASE_DIR / "data" / "raw" / "bps_bulanan"
@@ -14,6 +26,7 @@ PROCESSED_DIR = BASE_DIR / "data" / "processed"
 INTERIM_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
+# Pemetaan re-agregasi 4 provinsi DOB Papua (mulai terisi di BPS 2023–2024) ke provinsi induk
 MAP_DOB_PAPUA = {
     "PAPUA SELATAN": "PAPUA",
     "PAPUA TENGAH": "PAPUA",
@@ -36,7 +49,7 @@ MAP_BULAN = {
     "DESEMBER": 12,
 }
 
-# Pemetaan musim 3-bulanan NOAA ONI ke bulan tengah (DJF -> Jan, JFM -> Feb, dst.)
+# Pemetaan periode rata-rata bergerak 3-bulanan NOAA ONI ke bulan tengah (DJF -> Jan, dst.)
 MAP_SEAS_ONI = {
     "DJF": 1,
     "JFM": 2,
@@ -53,8 +66,11 @@ MAP_SEAS_ONI = {
 }
 
 
+# ==============================================================================
+# FUNGSI UTILITAS PARSING METADATA CSV BPS
+# ==============================================================================
 def _extract_year(filepath: Path, max_header_lines: int = 5) -> int:
-    """Ambil tahun 4 digit dari nama file; jika tidak ada, baca dari baris header CSV."""
+    """Mengekstrak tahun 4 digit dari nama file atau baris header CSV BPS."""
     match_name = re.search(r"(20\d{2})", filepath.name)
     if match_name:
         return int(match_name.group(1))
@@ -70,7 +86,7 @@ def _extract_year(filepath: Path, max_header_lines: int = 5) -> int:
 
 
 def _find_monthly_header_row(filepath: Path) -> int:
-    """Deteksi nomor baris header yang memuat nama bulan (Januari, Februari, dst.)."""
+    """Mendeteksi indeks baris header yang memuat nama bulan pada CSV BPS bulanan."""
     with open(filepath, "r", encoding="utf-8-sig", errors="replace") as f:
         for idx, line in enumerate(f):
             upper_line = line.upper()
@@ -79,8 +95,11 @@ def _find_monthly_header_row(filepath: Path) -> int:
     return 3
 
 
+# ==============================================================================
+# 1. DATA CLEANING & HARMONISASI SPASIAL: PRODUKSI PADI BPS (34 PROVINSI)
+# ==============================================================================
 def clean_bps_data() -> pd.DataFrame:
-    """Membaca 7 file CSV BPS tahunan per provinsi (2018-2024) dan harmonisasi ke 34 provinsi."""
+    """Membersihkan 7 file CSV BPS tahunan (2018–2024) dan menyelaraskan panel ke 34 provinsi."""
     daftar_file = sorted(RAW_BPS_DIR.glob("*.csv"))
     if not daftar_file:
         raise FileNotFoundError(f"Folder '{RAW_BPS_DIR}' masih kosong! Masukkan 7 file CSV BPS provinsi.")
@@ -101,8 +120,8 @@ def clean_bps_data() -> pd.DataFrame:
             names=["provinsi", "luas_panen_ha", "produktivitas_ku_ha", "produksi_ton"],
         )
 
+        # Data Cleaning: standardisasi teks, hapus baris agregat INDONESIA & baris kosong, serta konversi numerik
         df["provinsi"] = df["provinsi"].astype(str).str.strip().str.upper()
-        # Buang baris rekap INDONESIA dan baris kosong
         df = df[~df["provinsi"].isin(["INDONESIA", "", "NAN"])].copy()
 
         for col in ["luas_panen_ha", "produktivitas_ku_ha", "produksi_ton"]:
@@ -113,9 +132,8 @@ def clean_bps_data() -> pd.DataFrame:
 
     df_raw = pd.concat(kumpulan_df, ignore_index=True)
 
-    # Re-agregasi 4 provinsi DOB Papua (mulai terisi di data BPS 2023-2024) ke provinsi induk
+    # Spatial Harmonization: gabungkan 4 DOB Papua ke provinsi induk lalu hitung ulang produktivitas tertimbang
     df_raw["provinsi"] = df_raw["provinsi"].replace(MAP_DOB_PAPUA)
-
     df_bps = (
         df_raw.groupby(["tahun", "provinsi"], as_index=False)[["luas_panen_ha", "produksi_ton"]]
         .sum(min_count=1)
@@ -127,6 +145,7 @@ def clean_bps_data() -> pd.DataFrame:
         .reset_index(drop=True)
     )
 
+    # Data Quality Check: pastikan panel seimbang (34 provinsi x 7 tahun) dan 0 missing values
     expected_rows = 34 * len(tahun_terbaca)
     assert len(df_bps) == expected_rows, f"Baris BPS ({len(df_bps)}) tidak sesuai ekspektasi ({expected_rows})!"
     assert df_bps.isna().sum().sum() == 0, "Masih ada missing value di data BPS tahunan!"
@@ -136,12 +155,16 @@ def clean_bps_data() -> pd.DataFrame:
     return df_bps
 
 
+# ==============================================================================
+# 2. SPATIAL AVERAGING & FEATURE ENGINEERING: IKLIM LOKAL (NASA POWER)
+# ==============================================================================
 def aggregate_nasa_climate() -> pd.DataFrame:
-    """Melakukan spatial averaging kabupaten -> provinsi dan agregasi iklim tahunan."""
+    """Melakukan spatial averaging kabupaten/kota ke provinsi, agregasi tahunan, dan fitur anomali lokal."""
     nasa_path = INTERIM_DIR / "checkpoint_nasa_kabupaten.csv"
     if not nasa_path.exists():
         raise FileNotFoundError("File NASA tidak ditemukan. Jalankan 'python src/01_fetch_external.py' terlebih dahulu.")
 
+    # Deduplikasi & konversi tipe numerik pada data mentah hasil checkpoint
     df_kab = pd.read_csv(nasa_path)
     df_kab = df_kab.drop_duplicates(
         subset=["provinsi", "kabupaten_kota", "tahun", "bulan"]
@@ -159,14 +182,14 @@ def aggregate_nasa_climate() -> pd.DataFrame:
     for col in kolom_iklim:
         df_kab[col] = pd.to_numeric(df_kab[col], errors="coerce")
 
-    # 1. Spatial averaging bulanan dari 421 kabupaten ke 34 provinsi
+    # Spatial Averaging: rata-ratakan seluruh titik kabupaten/kota ke level bulanan 34 provinsi
     df_bulanan = (
         df_kab.groupby(["tahun", "bulan", "provinsi"], as_index=False)[kolom_iklim]
         .mean()
     )
     df_bulanan.to_csv(INTERIM_DIR / "nasa_iklim_bulanan_34prov.csv", index=False)
 
-    # 2. Agregasi indikator iklim tahunan & ekstrem
+    # Temporal Aggregation: ringkas data bulanan menjadi fitur iklim tahunan & indikator ekstrem
     df_tahunan = (
         df_bulanan.groupby(["tahun", "provinsi"], as_index=False)
         .agg(
@@ -183,7 +206,7 @@ def aggregate_nasa_climate() -> pd.DataFrame:
         )
     )
 
-    # 3. Curah hujan puncak musim kemarau (Juni - September)
+    # Feature Engineering (Musiman): akumulasi curah hujan puncak musim kemarau (Juni–September)
     df_kemarau = (
         df_bulanan[df_bulanan["bulan"].isin([6, 7, 8, 9])]
         .groupby(["tahun", "provinsi"], as_index=False)["hujan_bulanan_mm"]
@@ -192,7 +215,7 @@ def aggregate_nasa_climate() -> pd.DataFrame:
     )
     df_tahunan = df_tahunan.merge(df_kemarau, on=["tahun", "provinsi"], how="left")
 
-    # 4. Feature Engineering: anomali iklim lokal terhadap rata-rata 7 tahun tiap provinsi
+    # Feature Engineering (Anomali Lokal): penyimpangan tahunan terhadap rata-rata 7 tahun tiap provinsi
     for col, nama_anom in [
         ("curah_hujan_tahunan_mm", "anomali_hujan_mm"),
         ("suhu_rata2_c", "anomali_suhu_c"),
@@ -206,8 +229,11 @@ def aggregate_nasa_climate() -> pd.DataFrame:
     return df_tahunan
 
 
+# ==============================================================================
+# 3. TEMPORAL AGGREGATION: INDEKS ANOMALI IKLIM GLOBAL (NOAA ONI)
+# ==============================================================================
 def aggregate_noaa_oni() -> pd.DataFrame:
-    """Mengagregasi indeks ENSO (ONI) bulanan ke tingkat tahunan."""
+    """Mengagregasi indeks ENSO (ONI) bulanan menjadi indikator tahunan & durasi El Nino / La Nina."""
     oni_path = INTERIM_DIR / "noaa_oni_bulanan_2018_2024.csv"
     if not oni_path.exists():
         raise FileNotFoundError("File ONI tidak ditemukan. Jalankan 'python src/01_fetch_external.py' terlebih dahulu.")
@@ -228,17 +254,22 @@ def aggregate_noaa_oni() -> pd.DataFrame:
     return df_oni_tahunan
 
 
+# ==============================================================================
+# 4. DATA INTEGRATION: DATASET UTAMA PEMODELAN (PANEL 34 PROVINSI)
+# ==============================================================================
 def build_final_dataset() -> Path:
-    """Menggabungkan BPS, NASA POWER, dan NOAA ONI menjadi dataset utama pemodelan (238 x 24)."""
+    """Menggabungkan data BPS, NASA POWER, dan NOAA ONI menjadi dataset utama pemodelan (238 x 24)."""
     df_bps = clean_bps_data()
     df_iklim = aggregate_nasa_climate()
     df_oni = aggregate_noaa_oni()
 
+    # Data Integration: left join berbasis kunci spasial-temporal (tahun, provinsi) dan temporal (tahun)
     df_final = (
         df_bps.merge(df_iklim, on=["tahun", "provinsi"], how="left")
         .merge(df_oni, on="tahun", how="left")
     )
 
+    # Data Quality Check: verifikasi dimensi akhir dan kelengkapan nilai
     total_missing = int(df_final.isna().sum().sum())
     assert df_final.shape == (238, 24), f"Dimensi tidak sesuai harapan: {df_final.shape}"
     assert total_missing == 0, f"Masih terdapat {total_missing} nilai kosong!"
@@ -250,8 +281,11 @@ def build_final_dataset() -> Path:
     return output_path
 
 
+# ==============================================================================
+# 5. DATA PREPARATION PENDUKUNG: DERET WAKTU BULANAN NASIONAL (KHUSUS EDA)
+# ==============================================================================
 def build_monthly_national_dataset() -> Optional[Path]:
-    """Mengolah produksi padi bulanan nasional (2018-2024) + iklim & ONI bulanan untuk EDA & Dashboard."""
+    """Mengolah produksi padi bulanan nasional (2018–2024) + iklim & ONI bulanan untuk EDA & Dashboard."""
     if not RAW_BULANAN_DIR.exists():
         print(f"[Info] Folder '{RAW_BULANAN_DIR}' belum ada, pembuatan dataset bulanan dilewati.")
         return None
@@ -276,11 +310,10 @@ def build_monthly_national_dataset() -> Optional[Path]:
         kolom_komoditas = df.columns[0]
         df[kolom_komoditas] = df[kolom_komoditas].astype(str).str.strip().str.upper()
 
-        # Ambil khusus baris PADI (abaikan Jagung yang bernilai '-' pada 2018-2019)
+        # Data Filtering & Reshaping (Wide-to-Long): pilih komoditas PADI dan 12 kolom bulan saja
         df_padi = df[df[kolom_komoditas] == "PADI"].copy()
         assert len(df_padi) == 1, f"Baris 'PADI' tidak ditemukan atau ganda pada {path.name}"
 
-        # Ambil tepat 12 kolom bulan (kolom 'Tahunan' otomatis tidak ikut)
         kolom_bulan = [c for c in df.columns if c.strip().upper() in MAP_BULAN]
         assert len(kolom_bulan) == 12, f"Jumlah kolom bulan tidak 12 pada {path.name}: {kolom_bulan}"
 
@@ -304,7 +337,7 @@ def build_monthly_national_dataset() -> Optional[Path]:
         .reset_index(drop=True)
     )
 
-    # Gabungkan dengan rata-rata iklim bulanan nasional (hasil spatial averaging NASA)
+    # Data Integration: gabungkan dengan rata-rata iklim bulanan nasional (NASA) & ONI bulanan (NOAA)
     df_nasa_bul = pd.read_csv(INTERIM_DIR / "nasa_iklim_bulanan_34prov.csv")
     df_nasa_nas = (
         df_nasa_bul.groupby(["tahun", "bulan"], as_index=False)
@@ -315,7 +348,6 @@ def build_monthly_national_dataset() -> Optional[Path]:
         )
     )
 
-    # Gabungkan dengan indeks ONI bulanan NOAA
     df_oni_bul = pd.read_csv(INTERIM_DIR / "noaa_oni_bulanan_2018_2024.csv")
     df_oni_bul["bulan"] = df_oni_bul["SEAS"].str.strip().str.upper().map(MAP_SEAS_ONI)
     df_oni_bul = (
@@ -333,6 +365,7 @@ def build_monthly_national_dataset() -> Optional[Path]:
         dict(year=df_bulanan_final["tahun"], month=df_bulanan_final["bulan"], day=1)
     )
 
+    # Data Quality Check: pastikan tepat 84 baris (7 tahun x 12 bulan) dan 0 missing values
     total_missing = int(df_bulanan_final.isna().sum().sum())
     assert len(df_bulanan_final) == 12 * len(tahun_terbaca), "Jumlah baris bulanan tidak sesuai!"
     assert total_missing == 0, f"Masih ada {total_missing} missing value di dataset bulanan!"
@@ -344,8 +377,11 @@ def build_monthly_national_dataset() -> Optional[Path]:
     return out_path
 
 
+# ==============================================================================
+# 6. DATA QUALITY VALIDATION: UJI KONSISTENSI SILANG ANTAR-DATASET
+# ==============================================================================
 def validate_cross_datasets() -> None:
-    """Validasi silang total produksi tahunan (34 provinsi) vs akumulasi 12 bulan nasional."""
+    """Memvalidasi konsistensi total produksi tahunan (34 provinsi) terhadap akumulasi 12 bulan nasional."""
     path_tahunan = PROCESSED_DIR / "dataset_final_padi_iklim_2018_2024.csv"
     path_bulanan = PROCESSED_DIR / "dataset_bulanan_nasional_2018_2024.csv"
     if not (path_tahunan.exists() and path_bulanan.exists()):
@@ -373,6 +409,9 @@ def validate_cross_datasets() -> None:
     print("[OK] Seluruh 7 tahun (2018-2024) cocok dengan selisih pembulatan < 0,01%.")
 
 
+# ==============================================================================
+# EKSEKUSI PIPELINE PERSIAPAN DATASET
+# ==============================================================================
 if __name__ == "__main__":
     build_final_dataset()
     build_monthly_national_dataset()

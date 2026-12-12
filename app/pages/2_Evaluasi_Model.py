@@ -1,3 +1,14 @@
+"""
+Tahap 5 — Deployment: Halaman Evaluasi & Komparasi Model (CRISP-DM: Evaluation & Deployment)
+
+Menyajikan hasil evaluasi komparatif tiga algoritma regresi (Ridge Regression, XGBoost,
+dan Random Forest) secara interaktif dari artefak metrik hasil tahap pemodelan:
+1. Tabel metrik lengkap Leave-One-Year-Out CV (2018–2023) dan pengujian out-of-time 2024.
+2. Visualisasi perbandingan galat (RMSE, MAE) serta uji stabilitas/overfitting (R² CV vs Uji).
+3. Diagnostik kesesuaian Aktual vs Prediksi 2024 untuk 34 provinsi dan tabel galat per wilayah.
+4. Interpretabilitas model berbasis Permutation Feature Importance khusus variabel iklim.
+"""
+
 import sys
 from pathlib import Path
 
@@ -7,6 +18,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+# ==============================================================================
+# KONFIGURASI APLIKASI, DIREKTORI & ANTARMUKA
+# ==============================================================================
 PAGE_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = PAGE_ROOT.parent
 if str(PAGE_ROOT) not in sys.path:
@@ -29,8 +43,12 @@ apply_modern_ui()
 render_sidebar_nav()
 
 
+# ==============================================================================
+# 1. DATA LOADING: ARTEFAK METRIK EVALUASI & INTERPRETABILITAS
+# ==============================================================================
 @st.cache_data
 def muat_metrik_evaluasi():
+    """Memuat tabel komparasi metrik, prediksi data uji 2024, dan permutation feature importance."""
     tbl_eval = pd.read_csv(METRICS_PATH / "model_komparasi_evaluasi.csv")
     tbl_pred = pd.read_csv(METRICS_PATH / "model_prediksi_uji_2024.csv")
     tbl_imp = pd.read_csv(METRICS_PATH / "model_feature_importance.csv")
@@ -42,6 +60,10 @@ df_eval, df_pred, df_imp = muat_metrik_evaluasi()
 st.title("Evaluasi dan Komparasi 3 Algoritma Regresi")
 st.caption("Validasi Leave-One-Year-Out CV (2018–2023) dan Pengujian Out-of-Time (Tahun 2024)")
 
+
+# ==============================================================================
+# 2. KOMPARASI METRIK EVALUASI (LOYO-CV 2018–2023 vs UJI OUT-OF-TIME 2024)
+# ==============================================================================
 with st.container(border=True):
     st.subheader("Tabel Perbandingan Metrik Evaluasi")
     st.dataframe(
@@ -53,6 +75,7 @@ with st.container(border=True):
         hide_index=True,
     )
 
+# Evaluasi Galat Prediksi (RMSE & MAE) pada data uji out-of-time 2024
 with st.container(border=True):
     df_galat = df_eval.melt(
         id_vars="model",
@@ -77,6 +100,7 @@ with st.container(border=True):
     style_plotly(fig_galat, "Perbandingan RMSE dan MAE Data Uji 2024 Antar-Algoritma", height=430)
     st.plotly_chart(fig_galat, use_container_width=True)
 
+# Uji Generalisasi & Overfitting: perbandingan R² validasi silang (2018–2023) vs data uji (2024)
 with st.container(border=True):
     df_det = df_eval.melt(
         id_vars="model",
@@ -102,6 +126,10 @@ with st.container(border=True):
     fig_det.update_yaxes(range=[0, 1.08])
     st.plotly_chart(fig_det, use_container_width=True)
 
+
+# ==============================================================================
+# 3. DIAGNOSTIK AKTUAL VS PREDIKSI & GALAT PER PROVINSI (TAHUN UJI 2024)
+# ==============================================================================
 with st.container(border=True):
     fig_uji = go.Figure()
     daftar_model = [
@@ -126,7 +154,7 @@ with st.container(border=True):
     batas_bawah = float(df_pred["aktual_ku_ha"].min()) - 3
     batas_atas = float(df_pred["aktual_ku_ha"].max()) + 3
 
-    # Garis tren linear model terbaik
+    # Evaluasi Kesesuaian Linear Model Terbaik: korelasi Pearson (r) & regresi linear OLS terhadap aktual
     nama_terbaik = str(df_eval.iloc[0]["model"])
     kolom_terbaik = "pred_" + nama_terbaik.lower().replace(" ", "_")
     if kolom_terbaik in df_pred.columns:
@@ -146,6 +174,7 @@ with st.container(border=True):
             )
         )
 
+    # Garis identitas ideal (y = x) sebagai acuan prediksi tanpa galat
     fig_uji.add_trace(
         go.Scatter(
             x=[batas_bawah, batas_atas],
@@ -166,7 +195,12 @@ with st.container(border=True):
     with st.expander("Lihat Tabel Rincian Prediksi dan Galat 34 Provinsi (Tahun Uji 2024)"):
         st.dataframe(df_pred, use_container_width=True, hide_index=True)
 
+
+# ==============================================================================
+# 4. INTERPRETABILITAS MODEL: PERMUTATION FEATURE IMPORTANCE (VARIABEL IKLIM)
+# ==============================================================================
 with st.container(border=True):
+    # Isolasi kontribusi 19 variabel iklim dengan menyaring efek tetap (fixed effect) provinsi
     df_imp_iklim = df_imp[df_imp["fitur"] != "provinsi"].sort_values("importance_rmse_mean")
     fig_imp = px.bar(
         df_imp_iklim,
